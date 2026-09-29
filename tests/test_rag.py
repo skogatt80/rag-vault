@@ -1,6 +1,16 @@
 from pathlib import Path
 
-from rag import is_zone_local, iter_vault_notes, normalize, split_frontmatter
+import pytest
+
+from rag import (
+    is_zone_local,
+    iter_vault_notes,
+    normalize,
+    pg_password,
+    pg_table,
+    search_kwargs,
+    split_frontmatter,
+)
 
 
 def write(path: Path, text: str) -> None:
@@ -46,3 +56,25 @@ def test_iter_vault_notes_excludes_private_zone(tmp_path):
 
 def test_normalize_matches_nfd_and_case():
     assert normalize("Résumé ") == normalize("résumé")
+
+
+def test_pg_password_comes_from_environment_only(monkeypatch):
+    monkeypatch.delenv("PG_RAG_PASSWORD", raising=False)
+    with pytest.raises(SystemExit):
+        pg_password()
+    monkeypatch.setenv("PG_RAG_PASSWORD", "from-env")
+    assert pg_password() == "from-env"
+
+
+def test_pg_table_is_a_safe_identifier():
+    assert pg_table("bge-m3") == "vault_bge_m3"
+    assert pg_table("qwen3-embedding:0.6b") == "vault_qwen3_embedding_0_6b"
+
+
+def test_search_kwargs_hybrid_only_on_pg():
+    assert search_kwargs("chroma", 20) == {"similarity_top_k": 20}
+    assert search_kwargs("pg", 20) == {
+        "similarity_top_k": 20,
+        "vector_store_query_mode": "hybrid",
+        "sparse_top_k": 20,
+    }

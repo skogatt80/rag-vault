@@ -35,3 +35,32 @@ Sources `zone: local` renvoyées pendant les 60 recherches : **0**.
 Hors ligne (2026-09-29, Wi-Fi coupé, `pypi.org` non résolu) : `ask` répond et `bge-m3` refait 28/30. Nécessite un premier lancement connecté pour remplir les caches tiktoken/nltk.
 
 `qwen3-embedding` est utilisé sans instruction de requête : un préfixe d'instruction pourrait l'améliorer.
+
+## Postgres + pgvector, recherche hybride et reranking
+
+```powershell
+# .env (ignoré par git) : PG_RAG_PASSWORD=<mot de passe généré localement>
+$env:POSTGRES_PASSWORD = ((Get-Content .env -Raw) -split '=',2)[1]
+docker run -d --name pg-rag -e POSTGRES_PASSWORD -e POSTGRES_DB=ragdb -p 127.0.0.1:5432:5432 -v pg-rag-data:/var/lib/postgresql pgvector/pgvector:pg18
+Remove-Item Env:POSTGRES_PASSWORD
+uv run --env-file .env python rag.py index --embed bge-m3 --backend pg
+uv run --env-file .env python rag.py ask "ta question" --backend pg --rerank
+uv run --env-file .env python eval/evaluate.py --embed bge-m3 --backend pg --rerank
+```
+
+- PostgreSQL 18.6, pgvector 0.8.6, port publié sur `127.0.0.1` seulement.
+- `PGVectorStore` : `embed_dim=1024`, `hybrid_search=True`, `text_search_config="french"` (colonne `tsvector` en français), distance cosinus, recherche exacte (pas d'index HNSW à cette taille).
+- Requête : `vector_store_query_mode="hybrid"`, 20 chunks denses + 20 chunks plein texte.
+- Reranker `BAAI/bge-reranker-v2-m3` via `SentenceTransformerRerank(device="cpu")` : le GPU reste au LLM. (`FlagEmbeddingReranker` n'expose pas de `device`.)
+
+Index du 2026-09-29 : 105 notes, 406 chunks, même corpus pour les trois lignes.
+
+| Configuration (`bge-m3`) | hit@5 | Échecs | Latence / question |
+|---|---|---|---|
+| Chroma, dense (P7-01) | 28/30 = 93,3 % | P3-01, upsert PostgreSQL | — |
+| pgvector hybride, sans reranker | 28/30 = 93,3 % | P3-01, upsert PostgreSQL | ≈ 2,2 s |
+| **pgvector hybride + reranker CPU** | **30/30 = 100 %** | — | ≈ 19 s (+ 69 s de chargement unique) |
+
+**Écart : +2 questions (+6,7 points) grâce au reranker.** Sans lui, l'hybride n'apporte rien : `PGVectorStore` concatène les résultats denses puis lexicaux sans les fusionner, donc le top 5 reste celui de la recherche dense. Le reranker est ce qui remet les deux listes sur une même échelle. Coût : ≈ 9× la latence de recherche sur CPU.
+
+Sources `zone: local` renvoyées : **0** dans chaque configuration.

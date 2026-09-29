@@ -1,4 +1,5 @@
-"""RAG over the Obsidian vault: Chroma + Ollama embeddings (bge-m3 or qwen3-embedding)."""
+"""RAG over the Obsidian vault: Ollama embeddings (bge-m3 or qwen3-embedding) in Chroma or
+Postgres/pgvector (hybrid dense + French full-text search), with optional CPU reranking."""
 
 import argparse
 import os
@@ -13,6 +14,14 @@ OLLAMA_URL = "http://localhost:11434"
 DEFAULT_EMBED = "bge-m3"
 LLM_MODEL = "qwen3:8b"
 TOP_K = 5
+EMBED_DIM = 1024  # bge-m3 and qwen3-embedding:0.6b
+RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
+PG_PARAMS = {
+    "host": "127.0.0.1",
+    "port": "5432",
+    "database": "ragdb",
+    "user": "postgres",
+}
 
 # Pruned by path, never opened: private zone at the root, tool folders anywhere.
 EXCLUDED_ROOT_DIRS = {"5 Local", "graphify-out", "copilot"}
@@ -101,14 +110,51 @@ def chroma_collection(model: str, reset: bool = False):
     return client.get_or_create_collection("vault", metadata={"hnsw:space": "cosine"})
 
 
-def build_index(model: str):
-    from llama_index.core import StorageContext, VectorStoreIndex
-    from llama_index.core.node_parser import SentenceSplitter
+def pg_password() -> str:
+    """Read from the environment only (uv run --env-file .env), never from the code."""
+    password = os.environ.get("PG_RAG_PASSWORD")
+    if not password:
+        raise SystemExit(
+            "PG_RAG_PASSWORD is not set: run with `uv run --env-file .env`"
+        )
+    return password
+
+
+def pg_table(model: str) -> str:
+    return "vault_" + re.sub(r"[^a-z0-9]+", "_", model.lower()).strip("_")
+
+
+def pg_store(model: str):
+    from llama_index.vector_stores.postgres import PGVectorStore
+
+    return PGVectorStore.from_params(
+        **PG_PARAMS,
+        password=pg_password(),
+        table_name=pg_table(model),
+        embed_dim=EMBED_DIM,
+        hybrid_search=True,
+        text_search_config="french",
+    )
+
+
+def vector_store(model: str, backend: str, reset: bool = False):
+    if backend == "pg":
+        store = pg_store(model)
+        if reset:
+            store.clear()
+        return store
     from llama_index.vector_stores.chroma import ChromaVectorStore
 
+    return ChromaVectorStore(chroma_collection=chroma_collection(model, reset=reset))
+
+
+def build_index(model: str, backend: str = "chroma"):
+    from llama_index.core import StorageContext, VectorStoreIndex
+    from llama_index.core.node_parser import SentenceSplitter
+
     docs = load_documents()
-    print(f"{len(docs)} notes to index with {model}")
-    store = ChromaVectorStore(chroma_collection=chroma_collection(model, reset=True))
+    print(f"{len(docs)} notes to index with {model} ({backend})")
+    store = vector_store(model, backend, reset=True)
     return VectorStoreIndex.from_documents(
         docs,
         storage_context=StorageContext.from_defaults(vector_store=store),
@@ -118,19 +164,41 @@ def build_index(model: str):
     )
 
 
-def load_index(model: str):
+def load_index(model: str, backend: str = "chroma"):
     from llama_index.core import VectorStoreIndex
-    from llama_index.vector_stores.chroma import ChromaVectorStore
 
-    store = ChromaVectorStore(chroma_collection=chroma_collection(model))
+    store = vector_store(model, backend)
     return VectorStoreIndex.from_vector_store(store, embed_model=embed_model(model))
 
 
-def retrieve(index, question: str, k: int = TOP_K) -> list[dict]:
-    """Top-k distinct notes for a question, best first."""
-    retriever = index.as_retriever(similarity_top_k=k * 4)
+def reranker(top_n: int):
+    """Cross-encoder pinned to the CPU so the GPU stays free for the LLM."""
+    from llama_index.core.postprocessor import SentenceTransformerRerank
+
+    return SentenceTransformerRerank(model=RERANK_MODEL, top_n=top_n, device="cpu")
+
+
+def search_kwargs(backend: str, k: int) -> dict:
+    kwargs = {"similarity_top_k": k}
+    if backend == "pg":
+        kwargs |= {"vector_store_query_mode": "hybrid", "sparse_top_k": k}
+    return kwargs
+
+
+def retrieve(
+    index, question: str, k: int = TOP_K, backend: str = "chroma", rerank=None
+) -> list[dict]:
+    """Top-k distinct notes for a question, best first.
+
+    On pg, hybrid mode returns dense hits then full-text hits, unfused: only the
+    reranker puts both lists on one scale.
+    """
+    retriever = index.as_retriever(**search_kwargs(backend, k * 4))
+    hits = retriever.retrieve(question)
+    if rerank is not None:
+        hits = rerank.postprocess_nodes(hits, query_str=question)
     notes: dict[str, dict] = {}
-    for hit in retriever.retrieve(question):
+    for hit in hits:
         path = hit.node.metadata["path"]
         if path not in notes:
             notes[path] = {
@@ -143,17 +211,26 @@ def retrieve(index, question: str, k: int = TOP_K) -> list[dict]:
     return list(notes.values())
 
 
-def ask(model: str, question: str) -> None:
+def ask(
+    model: str, question: str, backend: str = "chroma", rerank: bool = False
+) -> None:
     from llama_index.llms.ollama import Ollama
 
-    index = load_index(model)
+    index = load_index(model, backend)
     llm = Ollama(
         model=LLM_MODEL,
         base_url=OLLAMA_URL,
         request_timeout=300,
         context_window=8192,
     )
-    engine = index.as_query_engine(llm=llm, similarity_top_k=TOP_K)
+    if rerank:
+        engine = index.as_query_engine(
+            llm=llm,
+            node_postprocessors=[reranker(TOP_K)],
+            **search_kwargs(backend, TOP_K * 4),
+        )
+    else:
+        engine = index.as_query_engine(llm=llm, **search_kwargs(backend, TOP_K))
     response = engine.query(question)
     print(response)
     print("\nSources :")
@@ -167,13 +244,15 @@ def main(argv=None) -> None:
     parser.add_argument("command", choices=["index", "ask"])
     parser.add_argument("question", nargs="?")
     parser.add_argument("--embed", default=DEFAULT_EMBED)
+    parser.add_argument("--backend", choices=["chroma", "pg"], default="chroma")
+    parser.add_argument("--rerank", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "index":
-        build_index(args.embed)
+        build_index(args.embed, args.backend)
     elif not args.question:
         parser.error("ask needs a question")
     else:
-        ask(args.embed, args.question)
+        ask(args.embed, args.question, args.backend, args.rerank)
 
 
 if __name__ == "__main__":
