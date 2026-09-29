@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "chromadb>=1.5.9",
+    "fastmcp>=4.0.10",
     "llama-index-core>=0.14.25",
     "llama-index-embeddings-ollama>=0.10.0",
     "llama-index-llms-ollama>=0.11.0",
