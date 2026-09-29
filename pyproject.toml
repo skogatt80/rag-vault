@@ -1,10 +1,16 @@
 [project]
-name = "python-starter"
+name = "rag-vault"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local RAG over the Obsidian vault (Chroma + Ollama embeddings)"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "chromadb>=1.5.9",
+    "llama-index-core>=0.14.25",
+    "llama-index-embeddings-ollama>=0.10.0",
+    "llama-index-llms-ollama>=0.11.0",
+    "llama-index-vector-stores-chroma>=0.6.0",
+]
 
 [dependency-groups]
 dev = [

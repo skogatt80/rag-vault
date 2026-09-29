@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Vault content: index and eval outputs never leave the machine
+chroma_vault/
+eval/results/
