@@ -2,12 +2,16 @@ from pathlib import Path
 
 import pytest
 
+import rag
 from rag import (
+    chroma_dir,
     is_zone_local,
     iter_vault_notes,
     normalize,
     pg_password,
+    pg_schema,
     pg_table,
+    query_engine,
     search_kwargs,
     split_frontmatter,
 )
@@ -38,20 +42,37 @@ def test_is_zone_local_variants():
     assert not is_zone_local("---\nzone: perso\n---\nzone: local\n")
 
 
+def make_vault(root: Path) -> None:
+    write(root / "1 Projects" / "ok.md", "---\nzone: perso\n---\nOK")
+    write(root / "3 Resources" / "secret.md", "---\nzone: local\n---\nNO")
+    write(root / "5 Local" / "hidden.md", "---\nzone: perso\n---\nNO")
+    write(root / "1 Projects" / "5 Local" / "nested.md", "OK nested")
+    write(root / ".obsidian" / "x.md", "NO")
+    write(root / "1 Projects" / ".trash" / "y.md", "NO")
+    write(root / "graphify-out" / "wiki.md", "NO")
+    write(root / "copilot" / "skills" / "s.md", "NO")
+    write(root / "0 Inbox" / "data.txt", "NO")
+
+
 def test_iter_vault_notes_excludes_private_zone(tmp_path):
-    write(tmp_path / "1 Projects" / "ok.md", "---\nzone: perso\n---\nOK")
-    write(tmp_path / "3 Resources" / "secret.md", "---\nzone: local\n---\nNO")
-    write(tmp_path / "5 Local" / "hidden.md", "---\nzone: perso\n---\nNO")
-    write(tmp_path / "1 Projects" / "5 Local" / "nested.md", "OK nested")
-    write(tmp_path / ".obsidian" / "x.md", "NO")
-    write(tmp_path / "1 Projects" / ".trash" / "y.md", "NO")
-    write(tmp_path / "graphify-out" / "wiki.md", "NO")
-    write(tmp_path / "copilot" / "skills" / "s.md", "NO")
-    write(tmp_path / "0 Inbox" / "data.txt", "NO")
+    make_vault(tmp_path)
 
     found = {p.as_posix() for p, _ in iter_vault_notes(tmp_path)}
 
     assert found == {"1 Projects/ok.md", "1 Projects/5 Local/nested.md"}
+
+
+def test_iter_vault_notes_include_local_adds_private_zone_but_not_tool_dirs(tmp_path):
+    make_vault(tmp_path)
+
+    found = {p.as_posix() for p, _ in iter_vault_notes(tmp_path, include_local=True)}
+
+    assert found == {
+        "1 Projects/ok.md",
+        "1 Projects/5 Local/nested.md",
+        "3 Resources/secret.md",
+        "5 Local/hidden.md",
+    }
 
 
 def test_normalize_matches_nfd_and_case():
@@ -71,6 +92,18 @@ def test_pg_table_is_a_safe_identifier():
     assert pg_table("qwen3-embedding:0.6b") == "vault_qwen3_embedding_0_6b"
 
 
+def test_private_index_lives_in_its_own_schema():
+    assert pg_schema() == "public"
+    assert pg_schema(include_local=True) == "private"
+
+
+def test_private_chroma_index_has_its_own_root():
+    assert chroma_dir("bge-m3") == rag.CHROMA_DIR / "bge-m3"
+    assert chroma_dir("bge-m3", include_local=True) == rag.CHROMA_PRIVATE_DIR / "bge-m3"
+    # No public model name can land in the private root.
+    assert rag.CHROMA_PRIVATE_DIR not in chroma_dir("bge-m3-local").parents
+
+
 def test_search_kwargs_hybrid_only_on_pg():
     assert search_kwargs("chroma", 20) == {"similarity_top_k": 20}
     assert search_kwargs("pg", 20) == {
@@ -78,3 +111,46 @@ def test_search_kwargs_hybrid_only_on_pg():
         "vector_store_query_mode": "hybrid",
         "sparse_top_k": 20,
     }
+
+
+class FakeIndex:
+    def as_query_engine(self, **kwargs):
+        self.kwargs = kwargs
+        return self
+
+
+def test_query_engine_forwards_kwargs_and_uses_the_given_llm():
+    index = FakeIndex()
+    query_engine(index, "pg", llm="my-llm", text_qa_template="tpl")
+    assert index.kwargs == {
+        "llm": "my-llm",
+        "similarity_top_k": rag.TOP_K,
+        "vector_store_query_mode": "hybrid",
+        "sparse_top_k": rag.TOP_K,
+        "text_qa_template": "tpl",
+    }
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["index"], ("index", False)),
+        (["index", "--include-local"], ("index", True)),
+        (["ask", "q"], ("ask", False)),
+        (["ask", "q", "--include-local"], ("ask", True)),
+    ],
+)
+def test_main_reaches_the_private_index_only_with_the_flag(monkeypatch, argv, expected):
+    calls = []
+    monkeypatch.setattr(rag, "build_index", lambda *a: calls.append(("index", a[-1])))
+    monkeypatch.setattr(rag, "ask", lambda *a: calls.append(("ask", a[-1])))
+    rag.main(argv)
+    assert calls == [expected]
+
+
+def test_ask_refuses_private_answers_outside_a_terminal(monkeypatch):
+    monkeypatch.setattr(rag.sys.stdout, "isatty", lambda: False)
+    monkeypatch.setattr(rag, "load_index", lambda *a: pytest.fail("index loaded"))
+    with pytest.raises(SystemExit):
+        rag.ask("bge-m3", "q", "pg", include_local=True)
+    assert rag.can_show(include_local=False)

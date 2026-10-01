@@ -50,6 +50,15 @@ def test_format_results():
     assert text == "[source: a.md | score 0.500]\nhello"
 
 
+def test_engine_never_loads_the_private_index(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        server.rag, "load_index", lambda *a, **kw: calls.append((a, kw))
+    )
+    server.engine.__wrapped__()
+    assert calls == [((server.rag.DEFAULT_EMBED, server.BACKEND), {})]
+
+
 def test_tool_is_registered():
     async def names():
         async with Client(server.mcp) as client:

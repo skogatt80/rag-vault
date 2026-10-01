@@ -11,6 +11,7 @@ wheels/
 
 # Vault content: index and eval outputs never leave the machine
 chroma_vault/
+chroma_vault_local/
 eval/results/
 
 # Local secrets (Postgres password)

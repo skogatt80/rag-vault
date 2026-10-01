@@ -15,10 +15,23 @@ Prérequis : Ollama sur `http://localhost:11434` avec `bge-m3`, `qwen3-embedding
 
 ## Confidentialité
 
+Par défaut (index public, celui de `server.py` et de `eval/evaluate.py`) :
+
 - `5 Local/`, `graphify-out/`, `copilot/` (à la racine) et tous les dossiers cachés (`.obsidian`, `.smart-env`, `.git`…) sont élagués **par chemin** : jamais ouverts.
 - Les notes dont le frontmatter porte `zone: local` sont exclues à la lecture.
-- `chroma_vault/` et `eval/results/` contiennent du texte du vault : ignorés par git.
+- `chroma_vault/`, `chroma_vault_local/` et `eval/results/` contiennent du texte du vault : ignorés par git.
 - Télémétrie Chroma désactivée.
+
+### Index privé (`--include-local`, pour Jarvis)
+
+```powershell
+uv run --env-file .env python rag.py index --backend pg --include-local
+```
+
+- Indexe aussi `5 Local/` et les notes `zone: local`, pour un usage 100 % local (Jarvis).
+- Stockage séparé : schéma Postgres `private` (table `private.data_vault_bge_m3`), sur lequel le rôle `claude_ro` du MCP Postgres n'a aucun droit ; dossier `chroma_vault_local/` pour Chroma. Aucun nom de modèle ne mène à ce stockage : seul le drapeau le sélectionne.
+- `ask --include-local` refuse de s'exécuter hors d'un vrai terminal (sortie redirigée, donc lue par un agent).
+- **À lancer par Mathys seulement, jamais par un agent IA** : la sortie partirait dans le contexte d'un LLM cloud. Ne jamais accorder de droit sur le schéma `private` à `claude_ro`.
 
 ## Évaluation (hit@5)
 
