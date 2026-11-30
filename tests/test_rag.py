@@ -90,6 +90,26 @@ def test_pg_password_comes_from_environment_only(monkeypatch):
 def test_pg_table_is_a_safe_identifier():
     assert pg_table("bge-m3") == "vault_bge_m3"
     assert pg_table("qwen3-embedding:0.6b") == "vault_qwen3_embedding_0_6b"
+    assert pg_table("bge-m3", corpus="demo") == "demo_bge_m3"
+
+
+def test_demo_index_never_shares_storage_with_the_vault():
+    demo = chroma_dir("bge-m3", corpus="demo")
+    assert demo == rag.ROOT / "chroma_demo" / "bge-m3"
+    assert rag.CHROMA_DIR not in demo.parents
+    assert rag.CHROMA_PRIVATE_DIR not in demo.parents
+
+
+def test_private_index_is_refused_for_the_demo_corpus():
+    # Raised before any storage is opened, let alone reset.
+    with pytest.raises(ValueError):
+        rag.vector_store("bge-m3", "chroma", True, include_local=True, corpus="demo")
+
+
+def test_main_refuses_include_local_on_the_demo_corpus(monkeypatch):
+    monkeypatch.setattr(rag, "build_index", lambda *a, **k: pytest.fail("indexed"))
+    with pytest.raises(SystemExit):
+        rag.main(["index", "--corpus", "demo", "--include-local"])
 
 
 def test_private_index_lives_in_its_own_schema():
@@ -142,8 +162,10 @@ def test_query_engine_forwards_kwargs_and_uses_the_given_llm():
 )
 def test_main_reaches_the_private_index_only_with_the_flag(monkeypatch, argv, expected):
     calls = []
-    monkeypatch.setattr(rag, "build_index", lambda *a: calls.append(("index", a[-1])))
-    monkeypatch.setattr(rag, "ask", lambda *a: calls.append(("ask", a[-1])))
+    monkeypatch.setattr(
+        rag, "build_index", lambda *a, **k: calls.append(("index", a[-1]))
+    )
+    monkeypatch.setattr(rag, "ask", lambda *a, **k: calls.append(("ask", a[-1])))
     rag.main(argv)
     assert calls == [expected]
 

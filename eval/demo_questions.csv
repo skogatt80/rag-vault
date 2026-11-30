@@ -1,0 +1,29 @@
+question,expected_note
+"Sur quel port l'API d'Ollama écoute-t-elle, et comment ranger les modèles sur un autre disque ?",Installer Ollama
+Comment réduire la VRAM qu'occupe le contexte d'un modèle local ?,Régler la mémoire d'Ollama
+Combien de mémoire faut-il à peu près pour un modèle de 8 milliards de paramètres en 4 bits ?,Choisir la quantification d'un modèle
+Quelle image utiliser pour avoir Postgres avec l'extension vectorielle déjà installée ?,Lancer pgvector dans Docker
+À partir de quel volume un index approximatif vaut-il le coup pour chercher des vecteurs ?,Index HNSW ou recherche exacte
+Comment faire pour que la recherche par mots-clés de Postgres trouve un mot au pluriel quand on le cherche au singulier ?,Recherche plein texte en français
+Quelle taille de morceaux et quel recouvrement ai-je choisis pour indexer les notes ?,Découper les notes en chunks
+Quel modèle de vecteurs gère bien le français et les textes longs ?,Comparer des modèles d'embedding
+Pourquoi un cross-encoder classe-t-il mieux les passages qu'une similarité cosinus ?,Reranker un top-k
+Comment vérifier que la recherche retrouve la bonne note pour une question donnée ?,Mesurer un RAG avec hit@k
+Comment combiner les résultats d'une recherche par sens et d'une recherche par mots exacts ?,Recherche hybride
+Quelle commande installe en CI exactement les versions du fichier de verrouillage ?,Démarrer un projet avec uv
+Comment lancer le linter automatiquement avant chaque commit ?,Ruff et pre-commit
+Comment changer une variable d'environnement le temps d'un seul test ?,Écrire des tests avec pytest
+Comment nommer une branche de travail et comment la fusionner ?,Une branche par issue
+Quel outil ouvre tout seul des pull requests pour mettre à jour les dépendances ?,Dependabot
+Pourquoi référencer une action de workflow par un hash plutôt que par un numéro de version ?,Épingler les actions GitHub par SHA
+Que veulent dire les quatre dossiers principaux de mon rangement de notes ?,La méthode PARA
+Où écrire les métadonnées d'une note pour pouvoir la filtrer ?,Propriétés et frontmatter
+"Combien de copies de mes notes faut-il garder, et où ?",Sauvegarder le vault
+"Quel type de calcul choisir pour la reconnaissance vocale, sur GPU puis sur CPU ?",Transcrire la voix avec Whisper
+Quel outil lit une réponse à voix haute en français sans connexion ?,Synthèse vocale locale avec Piper
+Comment garder les données d'une base quand on supprime son conteneur ?,Volumes Docker
+Pourquoi mettre 127.0.0.1 devant le port publié d'un conteneur ?,Exposer un port en local seulement
+Quel délai maximal visais-je entre la fin d'une question orale et le début de la réponse ?,Projet assistant vocal
+Quelles règles de confidentialité le projet de recherche dans mes notes doit-il respecter ?,Projet RAG sur mes notes
+Pourquoi ai-je laissé tomber LangChain pour indexer mes notes ?,Essai de LangChain
+Comment empêcher la base vectorielle locale d'envoyer des statistiques d'usage ?,Ancienne config Chroma

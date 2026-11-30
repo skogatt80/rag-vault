@@ -8,11 +8,15 @@ import sys
 import unicodedata
 from pathlib import Path
 
-VAULT = Path(r"C:\Users\mathy\SecondBrain")
-CHROMA_DIR = Path(__file__).parent / "chroma_vault"
+ROOT = Path(__file__).parent
+VAULT = Path(os.environ.get("RAG_VAULT_DIR") or Path.home() / "SecondBrain")
+# Public demo corpus shipped with the repo, so the evaluation can be reproduced.
+DEMO_VAULT = ROOT / "demo_vault"
+CORPORA = {"vault": VAULT, "demo": DEMO_VAULT}
+CHROMA_DIR = ROOT / "chroma_vault"
 # The private index (include_local) never shares storage with the public one: its own
 # Chroma root, and its own Postgres schema on which the Postgres MCP role has no right.
-CHROMA_PRIVATE_DIR = Path(__file__).parent / "chroma_vault_local"
+CHROMA_PRIVATE_DIR = ROOT / "chroma_vault_local"
 PRIVATE_SCHEMA = "private"
 OLLAMA_URL = "http://localhost:11434"
 DEFAULT_EMBED = "bge-m3"
@@ -107,16 +111,22 @@ def embed_model(model: str):
     return OllamaEmbedding(model_name=model, base_url=OLLAMA_URL)
 
 
-def chroma_dir(model: str, include_local: bool = False) -> Path:
-    return (CHROMA_PRIVATE_DIR if include_local else CHROMA_DIR) / slug(model)
+def chroma_dir(model: str, include_local: bool = False, corpus: str = "vault") -> Path:
+    if include_local:
+        return CHROMA_PRIVATE_DIR / slug(model)
+    return (CHROMA_DIR if corpus == "vault" else ROOT / f"chroma_{corpus}") / slug(
+        model
+    )
 
 
-def chroma_collection(model: str, reset: bool = False, include_local: bool = False):
+def chroma_collection(
+    model: str, reset: bool = False, include_local: bool = False, corpus: str = "vault"
+):
     import chromadb
     from chromadb.config import Settings
 
     client = chromadb.PersistentClient(
-        path=str(chroma_dir(model, include_local)),
+        path=str(chroma_dir(model, include_local, corpus)),
         settings=Settings(anonymized_telemetry=False),
     )
     if reset and "vault" in [c.name for c in client.list_collections()]:
@@ -134,8 +144,8 @@ def pg_password() -> str:
     return password
 
 
-def pg_table(model: str) -> str:
-    return "vault_" + re.sub(r"[^a-z0-9]+", "_", model.lower()).strip("_")
+def pg_table(model: str, corpus: str = "vault") -> str:
+    return f"{corpus}_" + re.sub(r"[^a-z0-9]+", "_", model.lower()).strip("_")
 
 
 def pg_schema(include_local: bool = False) -> str:
@@ -143,13 +153,13 @@ def pg_schema(include_local: bool = False) -> str:
     return PRIVATE_SCHEMA if include_local else "public"
 
 
-def pg_store(model: str, include_local: bool = False):
+def pg_store(model: str, include_local: bool = False, corpus: str = "vault"):
     from llama_index.vector_stores.postgres import PGVectorStore
 
     return PGVectorStore.from_params(
         **PG_PARAMS,
         password=pg_password(),
-        table_name=pg_table(model),
+        table_name=pg_table(model, corpus),
         schema_name=pg_schema(include_local),
         embed_dim=EMBED_DIM,
         hybrid_search=True,
@@ -158,27 +168,39 @@ def pg_store(model: str, include_local: bool = False):
 
 
 def vector_store(
-    model: str, backend: str, reset: bool = False, include_local: bool = False
+    model: str,
+    backend: str,
+    reset: bool = False,
+    include_local: bool = False,
+    corpus: str = "vault",
 ):
+    # The private storage belongs to the real vault: a demo index must never reset it.
+    if include_local and corpus != "vault":
+        raise ValueError("the private index exists for the vault corpus only")
     if backend == "pg":
-        store = pg_store(model, include_local)
+        store = pg_store(model, include_local, corpus)
         if reset:
             store.clear()
         return store
     from llama_index.vector_stores.chroma import ChromaVectorStore
 
     return ChromaVectorStore(
-        chroma_collection=chroma_collection(model, reset, include_local)
+        chroma_collection=chroma_collection(model, reset, include_local, corpus)
     )
 
 
-def build_index(model: str, backend: str = "chroma", include_local: bool = False):
+def build_index(
+    model: str,
+    backend: str = "chroma",
+    include_local: bool = False,
+    corpus: str = "vault",
+):
     from llama_index.core import StorageContext, VectorStoreIndex
     from llama_index.core.node_parser import SentenceSplitter
 
-    docs = load_documents(include_local=include_local)
-    print(f"{len(docs)} notes to index with {model} ({backend})")
-    store = vector_store(model, backend, reset=True, include_local=include_local)
+    docs = load_documents(CORPORA[corpus], include_local)
+    print(f"{len(docs)} notes to index with {model} ({backend}, {corpus})")
+    store = vector_store(model, backend, True, include_local, corpus)
     return VectorStoreIndex.from_documents(
         docs,
         storage_context=StorageContext.from_defaults(vector_store=store),
@@ -188,10 +210,15 @@ def build_index(model: str, backend: str = "chroma", include_local: bool = False
     )
 
 
-def load_index(model: str, backend: str = "chroma", include_local: bool = False):
+def load_index(
+    model: str,
+    backend: str = "chroma",
+    include_local: bool = False,
+    corpus: str = "vault",
+):
     from llama_index.core import VectorStoreIndex
 
-    store = vector_store(model, backend, include_local=include_local)
+    store = vector_store(model, backend, include_local=include_local, corpus=corpus)
     return VectorStoreIndex.from_vector_store(store, embed_model=embed_model(model))
 
 
@@ -274,10 +301,11 @@ def ask(
     backend: str = "chroma",
     rerank: bool = False,
     include_local: bool = False,
+    corpus: str = "vault",
 ) -> None:
     if not can_show(include_local):
         raise SystemExit("--include-local answers only print to a terminal")
-    index = load_index(model, backend, include_local)
+    index = load_index(model, backend, include_local, corpus)
     response = query_engine(index, backend, rerank).query(question)
     print(response)
     print("\nSources :")
@@ -298,13 +326,28 @@ def main(argv=None) -> None:
         action="store_true",
         help="separate index that also holds the private zone (Jarvis, local only)",
     )
+    parser.add_argument(
+        "--corpus",
+        choices=sorted(CORPORA),
+        default="vault",
+        help="vault (RAG_VAULT_DIR, default ~/SecondBrain) or the public demo_vault/",
+    )
     args = parser.parse_args(argv)
+    if args.include_local and args.corpus != "vault":
+        parser.error("--include-local only applies to the vault corpus")
     if args.command == "index":
-        build_index(args.embed, args.backend, args.include_local)
+        build_index(args.embed, args.backend, args.include_local, corpus=args.corpus)
     elif not args.question:
         parser.error("ask needs a question")
     else:
-        ask(args.embed, args.question, args.backend, args.rerank, args.include_local)
+        ask(
+            args.embed,
+            args.question,
+            args.backend,
+            args.rerank,
+            args.include_local,
+            corpus=args.corpus,
+        )
 
 
 if __name__ == "__main__":

@@ -16,3 +16,9 @@ eval/results/
 
 # Local secrets (Postgres password)
 .env
+
+# Private evaluation questions (titles and content of the real vault)
+eval/questions.csv
+
+# Demo index (rebuilt from demo_vault/)
+chroma_demo/

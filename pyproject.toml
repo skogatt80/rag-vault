@@ -1,7 +1,7 @@
 [project]
 name = "rag-vault"
 version = "0.1.0"
-description = "Local RAG over the Obsidian vault (Chroma + Ollama embeddings)"
+description = "Local RAG over an Obsidian vault (Ollama embeddings, Chroma or pgvector, CPU reranker)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
