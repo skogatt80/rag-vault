@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -176,3 +179,27 @@ def test_ask_refuses_private_answers_outside_a_terminal(monkeypatch):
     with pytest.raises(SystemExit):
         rag.ask("bge-m3", "q", "pg", include_local=True)
     assert rag.can_show(include_local=False)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, "http://127.0.0.1:11434"),
+        ("", "http://127.0.0.1:11434"),
+        ("http://127.0.0.1:9999", "http://127.0.0.1:9999"),
+    ],
+)
+def test_ollama_address_defaults_to_the_ipv4_loopback(value, expected):
+    env = {k: v for k, v in os.environ.items() if k != "RAG_OLLAMA_URL"}
+    if value is not None:
+        env["RAG_OLLAMA_URL"] = value
+    code = "import rag; print(rag.OLLAMA_URL)"
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=rag.ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert out.stdout.strip() == expected
