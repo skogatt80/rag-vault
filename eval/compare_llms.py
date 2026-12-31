@@ -18,10 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from rag import DEFAULT_EMBED, TOP_K, load_index
+from rag import DEFAULT_EMBED, OLLAMA_URL, TOP_K, load_index
 
-# Not "localhost": Windows tries IPv6 first, which adds about 2 s to each connection.
-OLLAMA_URL = "http://127.0.0.1:11434"
 EVAL_DIR = Path(__file__).parent
 RESULTS = EVAL_DIR / "results"
 QUESTIONS = EVAL_DIR / "llm_questions.csv"
