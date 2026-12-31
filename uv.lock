@@ -1798,16 +1798,16 @@ wheels = [
 
 [[package]]
 name = "llama-index-embeddings-ollama"
-version = "0.10.0"
+version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "llama-index-core" },
     { name = "ollama" },
     { name = "pytest-asyncio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/37/be/aa06215b51538a9e95da63bb3855591a547eae16c15f45f3905f98e03dbe/llama_index_embeddings_ollama-0.10.0.tar.gz", hash = "sha256:fc26cfe8d9d015f76b61558d4c9a1c854535ea0140dd87f169de760b40af3cea", size = 6565, upload-time = "2026-08-31T15:53:04.207Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/06/a1390c70fdff4f1b1b99cf95a88ec92d6ff6248e8f56967a24e484cd650a/llama_index_embeddings_ollama-0.11.0.tar.gz", hash = "sha256:9ff2d834371c0ee124f146b4f81244627d074901a480664624275dc8fedd0ff1", size = 6565, upload-time = "2026-11-14T02:08:08.574Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6a/ea/96700781ef48998629f3161bf15cbbe8f8a671c52101c9109b0ddc83a764/llama_index_embeddings_ollama-0.10.0-py3-none-any.whl", hash = "sha256:164f35dc6b1966380533316567c58df7afaeaf598aa2c9a510c061c896d8ebbc", size = 6254, upload-time = "2026-08-31T15:53:03.439Z" },
+    { url = "https://files.pythonhosted.org/packages/da/6b/67872e29847fa7f80ce6e9159786105547e7bbcba7d1c5d0cc2d100c3999/llama_index_embeddings_ollama-0.11.0-py3-none-any.whl", hash = "sha256:b8c5c1c15cc97d96ee02c78e9a1f4ae00e6e0a80cbd89fa607c23154f7af1b64", size = 6254, upload-time = "2026-11-14T02:08:07.554Z" },
 ]
 
 [[package]]
