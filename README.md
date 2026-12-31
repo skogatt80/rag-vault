@@ -7,14 +7,23 @@
 PostgreSQL/pgvector with hybrid dense + French full-text search, and an optional CPU cross-encoder
 reranker. No cloud call. Private notes (a private folder and notes tagged `zone: local`) never reach
 the shared index, and a leak check runs with every evaluation. Retrieval is measured with hit@5,
-hit@1 and MRR on a fixed question set: 30/30 on my real vault with the reranker, and a public demo
-corpus lets anyone reproduce the evaluation. It also serves vault search to Claude Code through
+hit@1 and MRR on a fixed question set: 30/30 on my real vault with the reranker (private, so not
+reproducible), and a public demo corpus lets anyone rerun the evaluation. A small comparison of three
+local LLMs is included. It also serves vault search to Claude Code through
 an MCP server, and feeds the local voice assistant [jarvis](https://github.com/skogatt80/jarvis).
 
 ---
 
+## Problème
+
+Poser des questions en français à ses propres notes, sans les envoyer à un service en ligne, sans
+laisser les notes privées entrer dans un index partagé, et en mesurant si la bonne note est retrouvée.
+
+## Architecture
+
 RAG 100 % local sur un vault Obsidian : LlamaIndex, embeddings Ollama, Chroma ou PostgreSQL/pgvector,
-reranker optionnel sur CPU, LLM `qwen3:8b`. Aucun appel cloud.
+reranker optionnel sur CPU, LLM `qwen3:8b`. Aucun appel cloud. Exception à connaître : le serveur MCP
+remet des extraits de l'index partagé à l'agent qui l'appelle, et le LLM de cet agent peut être en ligne.
 
 ```
 notes .md ─▶ filtre confidentialité ─▶ chunks 512/64 ─▶ bge-m3 (Ollama) ─▶ Chroma │ pgvector
@@ -41,6 +50,11 @@ l'index du vrai vault.
 Pour son propre vault : `RAG_VAULT_DIR` (par défaut `~/SecondBrain`), puis les mêmes commandes sans
 `--corpus demo`.
 
+Ollama est cherché sur `http://127.0.0.1:11434` ; `RAG_OLLAMA_URL` change cette adresse. Vers une autre
+machine, le texte des notes sort du PC. Éviter `localhost` sous Windows : l'IPv6 y est essayé d'abord, et
+chaque nouvelle connexion attend environ 2 s (embedding d'une question avec un client neuf : 2,63 s avec
+`localhost`, 0,43 s avec `127.0.0.1`, médianes de 3 et 5 essais).
+
 ## Confidentialité
 
 Index partagé (celui du serveur MCP et de l'évaluation) :
@@ -60,13 +74,14 @@ Index privé (`--include-local`, pour l'assistant vocal, 100 % local) :
 - `ask --include-local` refuse de s'exécuter hors d'un vrai terminal (sortie redirigée, donc
   potentiellement lue par un agent IA dont le LLM tourne dans le cloud).
 
-## Évaluation
+## Évaluation de la recherche
 
 Une question réussit si la note attendue figure parmi les 5 notes distinctes les mieux classées
 (hit@5) ; hit@1 et MRR mesurent en plus son rang. Chaque évaluation compte aussi les sources privées
 renvoyées.
 
-**Corpus de démo** (public, reproductible : 28 notes, 28 questions, 2026-11-30) :
+**Corpus de démo** (public, reproductible : 28 notes, 28 questions, 2026-11-30 ; les trois premières lignes
+refaites à l'identique le 2026-12-31) :
 
 | Configuration | hit@5 | hit@1 | MRR | Sources privées |
 |---|---|---|---|---|
@@ -96,6 +111,26 @@ un réglage se valide sur le corpus visé, pas sur une démo.
 **Ce que ça montre.** Sans reranker, l'hybride n'apporte rien : `PGVectorStore` concatène les résultats
 denses puis lexicaux sans les fusionner, donc le top 5 reste celui de la recherche dense. Le reranker
 remet les deux listes sur une même échelle (+2 questions sur 30), pour ≈ 9 fois la latence sur CPU.
+
+## Comparaison de LLM locaux
+
+18 questions sur le corpus de démo (dont 2 sans réponse dans les notes), mêmes 5 passages et même prompt
+pour chaque modèle, température 0, réflexion désactivée, RTX 4070 Laptop 8 Go, 2026-12-31 :
+
+| Mesure | `qwen3:8b` | `qwen3.5:9b` | `qwen3.5:4b` |
+|---|---|---|---|
+| Exactitude | 17,5/18 | 18/18 | 16,5/18 |
+| Réponses fidèles aux passages | 18/18 | 18/18 | 11/18 |
+| Réponse complète, médiane | 1,7 s | 2,5 s | 1,7 s |
+| Débit, médiane (tokens/s) | 35,8 | 33,6 | 57,0 |
+
+`qwen3:8b` et `qwen3.5:9b` sont à égalité ; `qwen3:8b` reste le modèle par défaut. **Limites :** peu de
+questions, et faciles ; un seul passage ; un seul correcteur, lui-même un LLM. Un écart d'un point ne
+prouve rien. Protocole et tableau complet : [eval/llm_comparison.md](eval/llm_comparison.md).
+
+```powershell
+uv run python eval/compare_llms.py qwen3:8b qwen3.5:9b qwen3.5:4b   # réponses dans eval/results/, à noter à la main
+```
 
 ## Postgres + pgvector
 
