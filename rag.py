@@ -18,7 +18,9 @@ CHROMA_DIR = ROOT / "chroma_vault"
 # Chroma root, and its own Postgres schema on which the Postgres MCP role has no right.
 CHROMA_PRIVATE_DIR = ROOT / "chroma_vault_local"
 PRIVATE_SCHEMA = "private"
-OLLAMA_URL = "http://localhost:11434"
+# 127.0.0.1, not "localhost": Windows tries IPv6 first there, and Ollama listens on IPv4 only,
+# so each new connection waits about 2 s. Any other host receives the text of the notes.
+OLLAMA_URL = os.environ.get("RAG_OLLAMA_URL") or "http://127.0.0.1:11434"
 DEFAULT_EMBED = "bge-m3"
 LLM_MODEL = "qwen3:8b"
 TOP_K = 5
