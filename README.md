@@ -137,7 +137,7 @@ uv run python eval/compare_llms.py qwen3:8b qwen3.5:9b qwen3.5:4b   # réponses 
 ```powershell
 # .env (ignoré par git) : PG_RAG_PASSWORD=<mot de passe généré localement>
 $env:POSTGRES_PASSWORD = ((Get-Content .env -Raw) -split '=',2)[1]
-docker run -d --name pg-rag -e POSTGRES_PASSWORD -e POSTGRES_DB=ragdb -p 127.0.0.1:5432:5432 -v pg-rag-data:/var/lib/postgresql pgvector/pgvector:pg18
+docker run -d --name pg-rag -e POSTGRES_PASSWORD -e POSTGRES_DB=ragdb -p 127.0.0.1:5432:5432 -v pg-rag-data:/var/lib/postgresql pgvector/pgvector:0.8.7-pg18
 Remove-Item Env:POSTGRES_PASSWORD
 uv run --env-file .env python rag.py index --backend pg
 uv run --env-file .env python rag.py ask "ta question" --backend pg --rerank
